@@ -56,6 +56,9 @@ main{max-width:720px;margin:0 auto;padding:1.25rem 1rem 4rem;}
 .qty input::-webkit-inner-spin-button,.qty input::-webkit-outer-spin-button{-webkit-appearance:none;}
 .svc.active .qty input{border-color:var(--ok);background:#F0FAF4;color:var(--ok);}
 
+.svc-desc{width:100%;margin-top:6px;border:1.5px solid var(--stone-lt);border-radius:7px;padding:8px 10px;font-family:'DM Sans',sans-serif;font-size:16px;color:var(--pine);background:#fff;outline:none;}
+.svc-desc:focus{border-color:var(--gold);}
+.svc-desc.missing{border-color:var(--danger);}
 .note-area{padding:0.9rem 1.25rem;}
 .note-area textarea{width:100%;border:1px solid var(--stone-lt);border-radius:8px;padding:8px 11px;font-family:'DM Sans',sans-serif;font-size:16px;color:var(--pine);resize:vertical;min-height:58px;outline:none;background:#fff;}
 .note-area textarea:focus{border-color:var(--gold);}
@@ -127,6 +130,8 @@ main{max-width:720px;margin:0 auto;padding:1.25rem 1rem 4rem;}
 const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxv9idZQgV6eIfIdp4O6b5Tmgd5_WAzk4ROusM--YG6vbkvVRW2AUblfymRP3iH6wjl/exec';
 
 let TARIFS = [];
+const isAutre = t => /^autre/i.test(t.service);
+const isMontant = t => /^€/.test(t.unite);
 const eur = n => Math.round(n).toLocaleString('fr-FR') + ' €';
 const todayISO = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
 
@@ -157,7 +162,8 @@ function renderServices() {
         <div class="svc" id="svc-${i}">
           <div class="svc-info">
             <div class="svc-name">${t.service}</div>
-            <div class="svc-price"><b>${eur(t.prix)}</b> / ${t.unite}</div>
+            <div class="svc-price">${isMontant(t) ? 'Saisir le montant en €' : `<b>${eur(t.prix)}</b> / ${t.unite}`}</div>
+            ${isAutre(t) ? `<input class="svc-desc" type="text" id="desc-${i}" placeholder="Quoi ? (ex. taxi, gâteau d'anniversaire…)" oninput="this.classList.remove('missing')">` : ''}
           </div>
           <div class="svc-sub" id="sub-${i}"></div>
           <div class="qty">
@@ -213,6 +219,14 @@ async function submitSale() {
   const lignes = TARIFS.map((t, i) => ({ service: t.service, unite: t.unite, qte: parseInt(document.getElementById('q-' + i).value) || 0 })).filter(l => l.qte > 0);
   const client = document.getElementById('f-client').value.trim();
   const par = document.getElementById('f-par').value.trim();
+  const autres = [];
+  for (let i = 0; i < TARIFS.length; i++) {
+    const d = document.getElementById('desc-' + i);
+    if (!d || !(parseInt(document.getElementById('q-' + i).value) > 0)) continue;
+    if (!d.value.trim()) { d.classList.add('missing'); d.focus(); st.textContent = 'Précisez ce qui a été vendu en « Autre ».'; st.className = 'status err'; return; }
+    autres.push('Autre : ' + d.value.trim() + ' (' + eur(parseInt(document.getElementById('q-' + i).value) * TARIFS[i].prix) + ')');
+  }
+  const note = autres.concat(document.getElementById('f-note').value.trim()).filter(Boolean).join(' · ');
   if (!lignes.length) { st.textContent = 'Indiquez au moins un service.'; st.className = 'status err'; return; }
   if (!client) { st.textContent = 'Indiquez le nom du client.'; st.className = 'status err'; return; }
   if (!par) { st.textContent = 'Indiquez votre prénom.'; st.className = 'status err'; return; }
@@ -222,7 +236,7 @@ async function submitSale() {
     const r = await fetch(SCRIPT_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ date: document.getElementById('f-date').value, client, par, note: document.getElementById('f-note').value.trim(), lignes })
+      body: JSON.stringify({ date: document.getElementById('f-date').value, client, par, note, lignes })
     });
     const data = await r.json();
     if (!data.ok) throw new Error(data.error || 'Erreur inconnue');
@@ -239,7 +253,7 @@ async function submitSale() {
 
 function resetForm(ask) {
   if (ask !== false && !confirm('Effacer la saisie en cours ?')) return;
-  TARIFS.forEach((t, i) => document.getElementById('q-' + i).value = '');
+  TARIFS.forEach((t, i) => { document.getElementById('q-' + i).value = ''; const d = document.getElementById('desc-' + i); if (d) { d.value = ''; d.classList.remove('missing'); } });
   document.getElementById('f-client').value = '';
   document.getElementById('f-note').value = '';
   update();
